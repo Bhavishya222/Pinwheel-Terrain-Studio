@@ -11,7 +11,7 @@ namespace Pinwheel.EditorTools
     [System.Serializable]
     public sealed class TerrainStampTab : ITerrainStudioTab
     {
-        private const int PreviewGridRes = 28;
+        private const int PreviewGridRes = 22;
         private const float PreviewLiftM = 0.22f;
 
         [SerializeField] private StampParams stampParams = new StampParams();
@@ -21,10 +21,12 @@ namespace Pinwheel.EditorTools
         [SerializeField] private bool show3DPreview = true;
         [SerializeField] private bool showAdvanced;
 
-        // Cached 3D wireframe ghost preview
-        private Vector3[,] _previewPoints;
-        private Color[,] _previewColors;
-        private float[,] _previewMask;
+        // Cached batched 3D wireframe ghost preview (max 4 draw calls on Repaint — DX12 safe)
+        private Vector3[] _linesFlatPad;
+        private Vector3[] _linesRaise;
+        private Vector3[] _linesCarve;
+        private Vector3[] _linesNeutral;
+        private Color _cachedNeutralColor;
         private int _cachedPreviewHash;
         private bool _previewForceDirty = true;
 
@@ -538,14 +540,17 @@ namespace Pinwheel.EditorTools
                 DrawPrecisionGizmoHandles(terrain, meta);
             }
 
-            // 2. Render 3D Heightfield Ghost Preview & Falloff / River Overlays
-            if (show3DPreview)
+            // 2. Render 3D Heightfield Ghost Preview & Falloff / River Overlays (Repaint ONLY — prevents DX12 buffer exhaustion)
+            if (e.type == EventType.Repaint)
             {
-                UpdatePreviewCacheIfDirty(terrain);
-                DrawCached3DGhostGrid();
-            }
+                if (show3DPreview)
+                {
+                    UpdatePreviewCacheIfDirty(terrain);
+                    DrawCached3DGhostGrid();
+                }
 
-            DrawFalloffAndFeatureOverlays(terrain, meta);
+                DrawFalloffAndFeatureOverlays(terrain, meta);
+            }
 
             // 3. Draw Bottom-Left Floating Scene View HUD
             DrawSceneViewHUD(terrain, sceneView, host, meta);
@@ -728,7 +733,7 @@ namespace Pinwheel.EditorTools
         private void UpdatePreviewCacheIfDirty(Terrain terrain)
         {
             int hash = ComputePreviewHash(terrain, stampParams);
-            if (!_previewForceDirty && hash == _cachedPreviewHash && _previewPoints != null)
+            if (!_previewForceDirty && hash == _cachedPreviewHash && _linesNeutral != null)
                 return;
 
             _cachedPreviewHash = hash;
@@ -743,26 +748,25 @@ namespace Pinwheel.EditorTools
                     out float[,] slopeDeg,
                     out float[,] mask))
             {
-                _previewPoints = null;
-                _previewColors = null;
-                _previewMask = null;
+                _linesFlatPad = null;
+                _linesRaise = null;
+                _linesCarve = null;
+                _linesNeutral = null;
                 return;
             }
 
             int rows = points.GetLength(0);
             int cols = points.GetLength(1);
-            Color[,] colors = new Color[rows, cols];
+            byte[,] bucket = new byte[rows, cols];
+
             Color accent = TerrainStampLibrary.GetMeta(stampParams.preset).AccentColor;
-            Color neutralColor = new Color(
+            _cachedNeutralColor = new Color(
                 accent.r * 0.55f + 0.25f,
                 accent.g * 0.55f + 0.25f,
                 accent.b * 0.55f + 0.25f,
                 0.28f);
-            Color flatPadColor = new Color(0.98f, 0.96f, 0.90f, 0.94f);
-            Color raiseGold = new Color(0.98f, 0.78f, 0.26f, 0.88f);
-            Color raiseEmerald = new Color(0.28f, 0.94f, 0.56f, 0.88f);
-            Color carveCyan = new Color(0.16f, 0.78f, 1.00f, 0.90f);
 
+            // Bucket priority: 0 = neutral, 1 = raise, 2 = carve, 3 = flatPad
             for (int gz = 0; gz < rows; gz++)
             {
                 for (int gx = 0; gx < cols; gx++)
@@ -773,68 +777,113 @@ namespace Pinwheel.EditorTools
                     float sl = slopeDeg[gz, gx];
 
                     if (d > 0.25f && sl < 8f)
-                    {
-                        colors[gz, gx] = flatPadColor;
-                    }
-                    else if (d > 0.08f)
-                    {
-                        float t = Mathf.Clamp01(d / Mathf.Max(1f, stampParams.heightM * 0.65f));
-                        colors[gz, gx] = Color.Lerp(raiseEmerald, raiseGold, t);
-                    }
+                        bucket[gz, gx] = 3;
                     else if (d < -0.08f)
-                    {
-                        colors[gz, gx] = carveCyan;
-                    }
+                        bucket[gz, gx] = 2;
+                    else if (d > 0.08f)
+                        bucket[gz, gx] = 1;
                     else
-                    {
-                        colors[gz, gx] = neutralColor;
-                    }
+                        bucket[gz, gx] = 0;
                 }
             }
 
-            _previewPoints = points;
-            _previewColors = colors;
-            _previewMask = mask;
-        }
-
-        private void DrawCached3DGhostGrid()
-        {
-            if (_previewPoints == null || _previewColors == null || _previewMask == null)
-                return;
-
-            int rows = _previewPoints.GetLength(0);
-            int cols = _previewPoints.GetLength(1);
-
-            Color prevColor = Handles.color;
+            var flatPadList = new System.Collections.Generic.List<Vector3>(rows * cols);
+            var raiseList = new System.Collections.Generic.List<Vector3>(rows * cols);
+            var carveList = new System.Collections.Generic.List<Vector3>(rows * cols);
+            var neutralList = new System.Collections.Generic.List<Vector3>(rows * cols);
 
             for (int gz = 0; gz < rows; gz++)
             {
                 for (int gx = 0; gx < cols; gx++)
                 {
-                    float m0 = _previewMask[gz, gx];
-                    Vector3 p0 = _previewPoints[gz, gx];
-                    Color c0 = _previewColors[gz, gx];
+                    float m0 = mask[gz, gx];
+                    Vector3 p0 = points[gz, gx];
+                    byte b0 = bucket[gz, gx];
 
                     if (gx + 1 < cols)
                     {
-                        float m1 = _previewMask[gz, gx + 1];
+                        float m1 = mask[gz, gx + 1];
                         if (m0 > 0.02f || m1 > 0.02f)
                         {
-                            Handles.color = (c0 + _previewColors[gz, gx + 1]) * 0.5f;
-                            Handles.DrawLine(p0, _previewPoints[gz, gx + 1]);
+                            byte b = b0 >= bucket[gz, gx + 1] ? b0 : bucket[gz, gx + 1];
+                            AddLineToBucket(b, p0, points[gz, gx + 1], neutralList, raiseList, carveList, flatPadList);
                         }
                     }
 
                     if (gz + 1 < rows)
                     {
-                        float m2 = _previewMask[gz + 1, gx];
+                        float m2 = mask[gz + 1, gx];
                         if (m0 > 0.02f || m2 > 0.02f)
                         {
-                            Handles.color = (c0 + _previewColors[gz + 1, gx]) * 0.5f;
-                            Handles.DrawLine(p0, _previewPoints[gz + 1, gx]);
+                            byte b = b0 >= bucket[gz + 1, gx] ? b0 : bucket[gz + 1, gx];
+                            AddLineToBucket(b, p0, points[gz + 1, gx], neutralList, raiseList, carveList, flatPadList);
                         }
                     }
                 }
+            }
+
+            _linesNeutral = neutralList.Count > 0 ? neutralList.ToArray() : System.Array.Empty<Vector3>();
+            _linesRaise = raiseList.Count > 0 ? raiseList.ToArray() : null;
+            _linesCarve = carveList.Count > 0 ? carveList.ToArray() : null;
+            _linesFlatPad = flatPadList.Count > 0 ? flatPadList.ToArray() : null;
+        }
+
+        private static void AddLineToBucket(
+            byte b,
+            Vector3 p0,
+            Vector3 p1,
+            System.Collections.Generic.List<Vector3> neutralList,
+            System.Collections.Generic.List<Vector3> raiseList,
+            System.Collections.Generic.List<Vector3> carveList,
+            System.Collections.Generic.List<Vector3> flatPadList)
+        {
+            switch (b)
+            {
+                case 3:
+                    flatPadList.Add(p0);
+                    flatPadList.Add(p1);
+                    break;
+                case 2:
+                    carveList.Add(p0);
+                    carveList.Add(p1);
+                    break;
+                case 1:
+                    raiseList.Add(p0);
+                    raiseList.Add(p1);
+                    break;
+                default:
+                    neutralList.Add(p0);
+                    neutralList.Add(p1);
+                    break;
+            }
+        }
+
+        private void DrawCached3DGhostGrid()
+        {
+            Color prevColor = Handles.color;
+
+            if (_linesNeutral != null && _linesNeutral.Length >= 2)
+            {
+                Handles.color = _cachedNeutralColor;
+                Handles.DrawLines(_linesNeutral);
+            }
+
+            if (_linesRaise != null && _linesRaise.Length >= 2)
+            {
+                Handles.color = new Color(0.98f, 0.78f, 0.26f, 0.88f);
+                Handles.DrawLines(_linesRaise);
+            }
+
+            if (_linesCarve != null && _linesCarve.Length >= 2)
+            {
+                Handles.color = new Color(0.16f, 0.78f, 1.00f, 0.90f);
+                Handles.DrawLines(_linesCarve);
+            }
+
+            if (_linesFlatPad != null && _linesFlatPad.Length >= 2)
+            {
+                Handles.color = new Color(0.98f, 0.96f, 0.90f, 0.94f);
+                Handles.DrawLines(_linesFlatPad);
             }
 
             Handles.color = prevColor;
