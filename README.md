@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.jpg" alt="Pinwheel Terrain Studio Banner" width="100%" />
+  <img src="docs/banner.svg" alt="Pinwheel Terrain Studio Banner" width="100%" />
 </p>
 
 <h1 align="center">Pinwheel Terrain Studio</h1>
@@ -22,7 +22,7 @@
 **Pinwheel Terrain Studio** turns Unity's built-in Terrain into a fast, stamp-driven world-building studio — with **zero runtime scripts**, **zero external dependencies**, and full **`Ctrl+Z` Undo** on every operation.
 
 <p align="center">
-  <img src="docs/studio_ui.jpg" alt="Pinwheel Terrain Studio UI and 3D Stamp Preview" width="100%" />
+  <img src="docs/studio_ui.svg" alt="Pinwheel Terrain Studio UI and 3D Stamp Preview" width="100%" />
 </p>
 
 ### What's Included (5 Unified Tabs)
