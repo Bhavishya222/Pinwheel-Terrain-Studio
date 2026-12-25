@@ -255,12 +255,12 @@ namespace Pinwheel.EditorTools
                                 EditorGUILayout.LabelField("Scale", EditorStyles.miniLabel, GUILayout.Width(48f));
                                 EditorGUI.BeginChangeCheck();
                                 minS = EditorGUILayout.FloatField(minS, GUILayout.Width(42f));
-                                EditorGUILayout.MinMaxSlider(ref minS, ref maxS, 0.10f, 3.00f);
+                                EditorGUILayout.MinMaxSlider(ref minS, ref maxS, 0.10f, 7.00f);
                                 maxS = EditorGUILayout.FloatField(maxS, GUILayout.Width(42f));
                                 if (EditorGUI.EndChangeCheck())
                                 {
-                                    minS = Mathf.Clamp(minS, 0.05f, 4.00f);
-                                    maxS = Mathf.Clamp(Mathf.Max(minS, maxS), 0.05f, 4.00f);
+                                    minS = Mathf.Clamp(minS, 0.05f, 7.00f);
+                                    maxS = Mathf.Clamp(Mathf.Max(minS, maxS), 0.05f, 7.00f);
                                     protoMinScale[i] = minS;
                                     protoMaxScale[i] = maxS;
 
@@ -534,8 +534,8 @@ namespace Pinwheel.EditorTools
                     float defDen = dp != null ? Mathf.Clamp(dp.density, 0.05f, 5.0f) : 1.0f;
                     nextDen[i] = (protoDensity != null && i < protoDensity.Length) ? protoDensity[i] : defDen;
 
-                    float defMin = dp != null ? Mathf.Clamp(dp.minHeight, 0.1f, 3.0f) : 0.75f;
-                    float defMax = dp != null ? Mathf.Clamp(Mathf.Max(defMin, dp.maxHeight), 0.1f, 3.0f) : 1.25f;
+                    float defMin = dp != null ? Mathf.Clamp(dp.minHeight, 0.1f, 7.0f) : 0.75f;
+                    float defMax = dp != null ? Mathf.Clamp(Mathf.Max(defMin, dp.maxHeight), 0.1f, 7.0f) : 1.25f;
                     nextMin[i] = (protoMinScale != null && i < protoMinScale.Length) ? protoMinScale[i] : defMin;
                     nextMax[i] = (protoMaxScale != null && i < protoMaxScale.Length) ? Mathf.Max(nextMin[i], protoMaxScale[i]) : defMax;
                 }
@@ -653,8 +653,8 @@ namespace Pinwheel.EditorTools
                 // Preserve user's custom per-object scale range and density
                 if (protoMinScale != null && protoMaxScale != null && i < protoMinScale.Length && i < protoMaxScale.Length)
                 {
-                    float minS = Mathf.Clamp(protoMinScale[i], 0.05f, 4.0f);
-                    float maxS = Mathf.Clamp(Mathf.Max(minS, protoMaxScale[i]), 0.05f, 4.0f);
+                    float minS = Mathf.Clamp(protoMinScale[i], 0.05f, 7.0f);
+                    float maxS = Mathf.Clamp(Mathf.Max(minS, protoMaxScale[i]), 0.05f, 7.0f);
                     dp.minWidth = minS;
                     dp.minHeight = minS;
                     dp.maxWidth = maxS;
@@ -747,8 +747,8 @@ namespace Pinwheel.EditorTools
             for (int i = 0; i < protos.Length; i++)
             {
                 if (!protoEnabled[i]) continue;
-                float minS = Mathf.Clamp(protoMinScale[i], 0.05f, 4.0f);
-                float maxS = Mathf.Clamp(Mathf.Max(minS, protoMaxScale[i]), 0.05f, 4.0f);
+                float minS = Mathf.Clamp(protoMinScale[i], 0.05f, 7.0f);
+                float maxS = Mathf.Clamp(Mathf.Max(minS, protoMaxScale[i]), 0.05f, 7.0f);
                 float den = Mathf.Clamp(protoDensity[i], 0.05f, 5.0f);
                 if (!Mathf.Approximately(protos[i].minWidth, minS) || !Mathf.Approximately(protos[i].minHeight, minS)
                     || !Mathf.Approximately(protos[i].maxWidth, maxS) || !Mathf.Approximately(protos[i].maxHeight, maxS)
