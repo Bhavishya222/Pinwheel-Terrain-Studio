@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="docs/banner.svg" alt="Pinwheel Terrain Studio Banner" width="100%" />
 </p>
 
@@ -122,3 +122,10 @@ Copy the `Assets/PinwheelStudios/TerrainStudio/` folder directly into your Unity
 ## 📄 License
 
 Released under the **MIT License** — free to use in personal and commercial Unity projects. Built by **Pinwheel Studios**.
+
+### Grass & Flowers Tab (New in v1.1.0)
+Natural botanical grass & wildflower scattering powered by Unity 6 `TerrainData.SetDetailLayer` and `DetailPrototype`:
+- **1-Click Biome Presets:** *Lush Meadow*, *Highland Moor*, and *Forest Understory*.
+- **Ecological Roles:** Auto-detects *Turf Grass*, *Tall Grass* (boosted in concave moisture hollows), *Wildflower Cluster* (domain-warped meadow colonies), and *Shade Understory* (prefers tree canopy shade).
+- **Smart Exclusion Rules:** Smoothly fades off dirt roads/paths/rock/cliffs via splatmap filtering, slope & altitude falloff, and hard trunk keep-out rings.
+- **Unity 6 URP Ready:** Supports `CoverageMode` & `InstanceCountMode`, quick-add mesh prefabs (`useInstancing = true`) or billboards, 1-click **Optimize Prototypes (URP)**, unique per-layer `noiseSeed`, `alignToGround`, `positionJitter`, `holeEdgePadding`, and full Undo support.

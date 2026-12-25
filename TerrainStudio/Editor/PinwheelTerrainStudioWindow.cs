@@ -1,7 +1,7 @@
 // ============================================================================
 // PinwheelTerrainStudioWindow.cs — Unified Pinwheel Terrain Studio Hub
 // Pinwheel Studios | Editor-Only Tool (Never Ships in Builds)
-// Stamps & Naturalize • Auto-Texture • Paths & Flow • Trees • Erosion
+// Stamps & Naturalize • Auto-Texture • Paths • Trees • Grass & Flowers • Erosion
 // ============================================================================
 using UnityEditor;
 using UnityEngine;
@@ -28,6 +28,7 @@ namespace Pinwheel.EditorTools
         [SerializeField] private TerrainAutoTextureTab autoTextureTab = new TerrainAutoTextureTab();
         [SerializeField] private TerrainPathsTab pathsTab = new TerrainPathsTab();
         [SerializeField] private TerrainTreesTab treesTab = new TerrainTreesTab();
+        [SerializeField] private TerrainGrassTab grassTab = new TerrainGrassTab();
         [SerializeField] private TerrainErosionTab erosionTab = new TerrainErosionTab();
 
         private ITerrainStudioTab[] _tabs;
@@ -66,9 +67,10 @@ namespace Pinwheel.EditorTools
             if (autoTextureTab == null) autoTextureTab = new TerrainAutoTextureTab();
             if (pathsTab == null) pathsTab = new TerrainPathsTab();
             if (treesTab == null) treesTab = new TerrainTreesTab();
+            if (grassTab == null) grassTab = new TerrainGrassTab();
             if (erosionTab == null) erosionTab = new TerrainErosionTab();
 
-            if (_tabs == null || _tabs.Length != 5)
+            if (_tabs == null || _tabs.Length != 6)
             {
                 _tabs = new ITerrainStudioTab[]
                 {
@@ -76,6 +78,7 @@ namespace Pinwheel.EditorTools
                     autoTextureTab,
                     pathsTab,
                     treesTab,
+                    grassTab,
                     erosionTab
                 };
 
@@ -168,7 +171,7 @@ namespace Pinwheel.EditorTools
             };
 
             GUI.Label(new Rect(rect.x + 12f, rect.y + 6f, rect.width - 24f, 20f), "PINWHEEL TERRAIN STUDIO", title);
-            GUI.Label(new Rect(rect.x + 12f, rect.y + 26f, rect.width - 24f, 16f), "Stamps & Naturalize • Auto-Texture • Paths & Flow • Trees • Erosion", sub);
+            GUI.Label(new Rect(rect.x + 12f, rect.y + 26f, rect.width - 24f, 16f), "Stamps & Naturalize • Auto-Texture • Paths • Trees • Grass & Flowers • Erosion", sub);
         }
 
         private void DrawTerrainSelector()
