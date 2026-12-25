@@ -236,40 +236,57 @@ namespace Pinwheel.EditorTools
 
                     using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                     {
-                        // Row 1: Enable | Name | Ecological Role | Density
+                        // Row 1: Enable | Name | Ecological Role
                         using (new EditorGUILayout.HorizontalScope())
                         {
                             protoEnabled[i] = EditorGUILayout.Toggle(protoEnabled[i], GUILayout.Width(18f));
                             EditorGUILayout.LabelField($"{label} ({modeTag})", EditorStyles.boldLabel, GUILayout.MinWidth(100f));
-                            protoRoles[i] = (DetailRole)EditorGUILayout.EnumPopup(protoRoles[i], GUILayout.Width(118f));
-                            protoDensity[i] = EditorGUILayout.Slider(protoDensity[i], 0.05f, 1.5f, GUILayout.Width(86f));
+                            protoRoles[i] = (DetailRole)EditorGUILayout.EnumPopup(protoRoles[i], GUILayout.Width(128f));
                         }
 
                         // Row 2: Live per-object Scale Range (Min – Max)
                         using (new EditorGUI.DisabledScope(!protoEnabled[i]))
-                        using (new EditorGUILayout.HorizontalScope())
                         {
-                            float minS = protoMinScale[i];
-                            float maxS = protoMaxScale[i];
-
-                            EditorGUILayout.LabelField("Scale", EditorStyles.miniLabel, GUILayout.Width(36f));
-                            EditorGUI.BeginChangeCheck();
-                            minS = EditorGUILayout.FloatField(minS, GUILayout.Width(42f));
-                            EditorGUILayout.MinMaxSlider(ref minS, ref maxS, 0.10f, 3.00f);
-                            maxS = EditorGUILayout.FloatField(maxS, GUILayout.Width(42f));
-                            if (EditorGUI.EndChangeCheck())
+                            using (new EditorGUILayout.HorizontalScope())
                             {
-                                minS = Mathf.Clamp(minS, 0.05f, 4.00f);
-                                maxS = Mathf.Clamp(Mathf.Max(minS, maxS), 0.05f, 4.00f);
-                                protoMinScale[i] = minS;
-                                protoMaxScale[i] = maxS;
+                                float minS = protoMinScale[i];
+                                float maxS = protoMaxScale[i];
 
-                                dp.minWidth = minS;
-                                dp.minHeight = minS;
-                                dp.maxWidth = maxS;
-                                dp.maxHeight = maxS;
-                                protos[i] = dp;
-                                protosDirty = true;
+                                EditorGUILayout.LabelField("Scale", EditorStyles.miniLabel, GUILayout.Width(48f));
+                                EditorGUI.BeginChangeCheck();
+                                minS = EditorGUILayout.FloatField(minS, GUILayout.Width(42f));
+                                EditorGUILayout.MinMaxSlider(ref minS, ref maxS, 0.10f, 3.00f);
+                                maxS = EditorGUILayout.FloatField(maxS, GUILayout.Width(42f));
+                                if (EditorGUI.EndChangeCheck())
+                                {
+                                    minS = Mathf.Clamp(minS, 0.05f, 4.00f);
+                                    maxS = Mathf.Clamp(Mathf.Max(minS, maxS), 0.05f, 4.00f);
+                                    protoMinScale[i] = minS;
+                                    protoMaxScale[i] = maxS;
+
+                                    dp.minWidth = minS;
+                                    dp.minHeight = minS;
+                                    dp.maxWidth = maxS;
+                                    dp.maxHeight = maxS;
+                                    protos[i] = dp;
+                                    protosDirty = true;
+                                }
+                            }
+
+                            // Row 3: Live per-object Density slider (0.05 – 5.00)
+                            using (new EditorGUILayout.HorizontalScope())
+                            {
+                                EditorGUILayout.LabelField("Density", EditorStyles.miniLabel, GUILayout.Width(48f));
+                                EditorGUI.BeginChangeCheck();
+                                float newDensity = EditorGUILayout.Slider(protoDensity[i], 0.05f, 5.00f);
+                                if (EditorGUI.EndChangeCheck())
+                                {
+                                    newDensity = Mathf.Clamp(newDensity, 0.05f, 5.00f);
+                                    protoDensity[i] = newDensity;
+                                    dp.density = newDensity;
+                                    protos[i] = dp;
+                                    protosDirty = true;
+                                }
                             }
                         }
                     }
@@ -514,7 +531,8 @@ namespace Pinwheel.EditorTools
                     nextRole[i] = (protoRoles != null && i < protoRoles.Length)
                         ? protoRoles[i]
                         : GuessRoleFromName(GetPrototypeName(dp));
-                    nextDen[i] = (protoDensity != null && i < protoDensity.Length) ? protoDensity[i] : 0.90f;
+                    float defDen = dp != null ? Mathf.Clamp(dp.density, 0.05f, 5.0f) : 1.0f;
+                    nextDen[i] = (protoDensity != null && i < protoDensity.Length) ? protoDensity[i] : defDen;
 
                     float defMin = dp != null ? Mathf.Clamp(dp.minHeight, 0.1f, 3.0f) : 0.75f;
                     float defMax = dp != null ? Mathf.Clamp(Mathf.Max(defMin, dp.maxHeight), 0.1f, 3.0f) : 1.25f;
@@ -605,7 +623,7 @@ namespace Pinwheel.EditorTools
             Array.Resize(ref protoMaxScale, list.Count);
             protoEnabled[newIdx] = true;
             protoRoles[newIdx] = quickAddRole;
-            protoDensity[newIdx] = quickAddRole == DetailRole.WildflowerCluster ? 0.85f : 0.95f;
+            protoDensity[newIdx] = dp.density;
             protoMinScale[newIdx] = dp.minHeight;
             protoMaxScale[newIdx] = dp.maxHeight;
 
@@ -632,7 +650,7 @@ namespace Pinwheel.EditorTools
                 DetailRole role = (protoRoles != null && i < protoRoles.Length) ? protoRoles[i] : GuessRoleFromName(GetPrototypeName(dp));
                 ApplyDefaultPrototypeParams(dp, role, globalSeed + i * 7919);
 
-                // Preserve user's custom per-object scale range
+                // Preserve user's custom per-object scale range and density
                 if (protoMinScale != null && protoMaxScale != null && i < protoMinScale.Length && i < protoMaxScale.Length)
                 {
                     float minS = Mathf.Clamp(protoMinScale[i], 0.05f, 4.0f);
@@ -641,6 +659,10 @@ namespace Pinwheel.EditorTools
                     dp.minHeight = minS;
                     dp.maxWidth = maxS;
                     dp.maxHeight = maxS;
+                }
+                if (protoDensity != null && i < protoDensity.Length)
+                {
+                    dp.density = Mathf.Clamp(protoDensity[i], 0.05f, 5.0f);
                 }
             }
             data.detailPrototypes = protos;
@@ -720,24 +742,27 @@ namespace Pinwheel.EditorTools
             Undo.RegisterCompleteObjectUndo(terrain, "Scatter Grass & Flowers (Settings)");
             Undo.RegisterCompleteObjectUndo(data, "Scatter Grass & Flowers");
 
-            // Ensure every enabled prototype's scale range matches the UI sliders before scattering
-            bool scalesChanged = false;
+            // Ensure every enabled prototype's scale range and density match the UI sliders before scattering
+            bool protosModified = false;
             for (int i = 0; i < protos.Length; i++)
             {
                 if (!protoEnabled[i]) continue;
                 float minS = Mathf.Clamp(protoMinScale[i], 0.05f, 4.0f);
                 float maxS = Mathf.Clamp(Mathf.Max(minS, protoMaxScale[i]), 0.05f, 4.0f);
+                float den = Mathf.Clamp(protoDensity[i], 0.05f, 5.0f);
                 if (!Mathf.Approximately(protos[i].minWidth, minS) || !Mathf.Approximately(protos[i].minHeight, minS)
-                    || !Mathf.Approximately(protos[i].maxWidth, maxS) || !Mathf.Approximately(protos[i].maxHeight, maxS))
+                    || !Mathf.Approximately(protos[i].maxWidth, maxS) || !Mathf.Approximately(protos[i].maxHeight, maxS)
+                    || !Mathf.Approximately(protos[i].density, den))
                 {
                     protos[i].minWidth = minS;
                     protos[i].minHeight = minS;
                     protos[i].maxWidth = maxS;
                     protos[i].maxHeight = maxS;
-                    scalesChanged = true;
+                    protos[i].density = den;
+                    protosModified = true;
                 }
             }
-            if (scalesChanged)
+            if (protosModified)
                 data.detailPrototypes = protos;
 
             if (data.detailResolution != targetDetailResolution)
@@ -803,7 +828,7 @@ namespace Pinwheel.EditorTools
                 if (!protoEnabled[pIdx]) continue;
 
                 DetailRole role = protoRoles[pIdx];
-                float densityMul = protoDensity[pIdx];
+                float maskDensityMul = Mathf.Clamp(protoDensity[pIdx], 0.05f, 1.5f);
                 int[,] layerBuf = additiveBlend ? data.GetDetailLayer(0, 0, detailW, detailH, pIdx) : new int[detailH, detailW];
 
                 float seedOffX = ((globalSeed + pIdx * 1973) & 0xFFFF) * 0.137f;
@@ -860,7 +885,7 @@ namespace Pinwheel.EditorTools
                         if (shadeMask <= 0.005f) continue;
 
                         float patchMask = EvaluateRoleNoise(role, wx, wz, seedOffX, seedOffZ, warpOffX, warpOffZ, concavityMap[y, x]);
-                        float finalMask = Mathf.Clamp01(splat * slopeMask * altMask * shadeMask * patchMask * densityMul);
+                        float finalMask = Mathf.Clamp01(splat * slopeMask * altMask * shadeMask * patchMask * maskDensityMul);
 
                         int value = Mathf.Clamp(Mathf.RoundToInt(finalMask * maxVal), 0, maxVal);
                         if (additiveBlend)
