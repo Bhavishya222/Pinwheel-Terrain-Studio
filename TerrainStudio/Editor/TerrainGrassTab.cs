@@ -69,6 +69,8 @@ namespace Pinwheel.EditorTools
         [SerializeField] private bool[] protoEnabled = Array.Empty<bool>();
         [SerializeField] private DetailRole[] protoRoles = Array.Empty<DetailRole>();
         [SerializeField] private float[] protoDensity = Array.Empty<float>();
+        [SerializeField] private float[] protoMinScale = Array.Empty<float>();
+        [SerializeField] private float[] protoMaxScale = Array.Empty<float>();
 
         [Header("Quick-Add Detail Prototype")]
         [SerializeField] private GameObject quickAddPrefab;
@@ -221,6 +223,7 @@ namespace Pinwheel.EditorTools
                 }
 
                 var protos = data.detailPrototypes;
+                bool protosDirty = false;
                 for (int i = 0; i < protos.Length; i++)
                 {
                     var dp = protos[i];
@@ -231,13 +234,52 @@ namespace Pinwheel.EditorTools
                         ? (dp.useInstancing ? "Instanced" : "Mesh")
                         : "Billboard";
 
-                    using (new EditorGUILayout.HorizontalScope())
+                    using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                     {
-                        protoEnabled[i] = EditorGUILayout.Toggle(protoEnabled[i], GUILayout.Width(18f));
-                        EditorGUILayout.LabelField($"{label} ({modeTag})", GUILayout.MinWidth(110f));
-                        protoRoles[i] = (DetailRole)EditorGUILayout.EnumPopup(protoRoles[i], GUILayout.Width(122f));
-                        protoDensity[i] = EditorGUILayout.Slider(protoDensity[i], 0.05f, 1.5f, GUILayout.Width(90f));
+                        // Row 1: Enable | Name | Ecological Role | Density
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            protoEnabled[i] = EditorGUILayout.Toggle(protoEnabled[i], GUILayout.Width(18f));
+                            EditorGUILayout.LabelField($"{label} ({modeTag})", EditorStyles.boldLabel, GUILayout.MinWidth(100f));
+                            protoRoles[i] = (DetailRole)EditorGUILayout.EnumPopup(protoRoles[i], GUILayout.Width(118f));
+                            protoDensity[i] = EditorGUILayout.Slider(protoDensity[i], 0.05f, 1.5f, GUILayout.Width(86f));
+                        }
+
+                        // Row 2: Live per-object Scale Range (Min – Max)
+                        using (new EditorGUI.DisabledScope(!protoEnabled[i]))
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            float minS = protoMinScale[i];
+                            float maxS = protoMaxScale[i];
+
+                            EditorGUILayout.LabelField("Scale", EditorStyles.miniLabel, GUILayout.Width(36f));
+                            EditorGUI.BeginChangeCheck();
+                            minS = EditorGUILayout.FloatField(minS, GUILayout.Width(42f));
+                            EditorGUILayout.MinMaxSlider(ref minS, ref maxS, 0.10f, 3.00f);
+                            maxS = EditorGUILayout.FloatField(maxS, GUILayout.Width(42f));
+                            if (EditorGUI.EndChangeCheck())
+                            {
+                                minS = Mathf.Clamp(minS, 0.05f, 4.00f);
+                                maxS = Mathf.Clamp(Mathf.Max(minS, maxS), 0.05f, 4.00f);
+                                protoMinScale[i] = minS;
+                                protoMaxScale[i] = maxS;
+
+                                dp.minWidth = minS;
+                                dp.minHeight = minS;
+                                dp.maxWidth = maxS;
+                                dp.maxHeight = maxS;
+                                protos[i] = dp;
+                                protosDirty = true;
+                            }
+                        }
                     }
+                }
+
+                if (protosDirty)
+                {
+                    Undo.RecordObject(data, "Change Detail Scale Range");
+                    data.detailPrototypes = protos;
+                    SceneView.RepaintAll();
                 }
             }
         }
@@ -456,22 +498,34 @@ namespace Pinwheel.EditorTools
 
             // Sync detail prototype rules
             int protoCount = data.detailPrototypes != null ? data.detailPrototypes.Length : 0;
-            if (protoEnabled == null || protoEnabled.Length != protoCount)
+            if (protoEnabled == null || protoEnabled.Length != protoCount
+                || protoMinScale == null || protoMinScale.Length != protoCount
+                || protoMaxScale == null || protoMaxScale.Length != protoCount)
             {
                 var nextEn = new bool[protoCount];
                 var nextRole = new DetailRole[protoCount];
                 var nextDen = new float[protoCount];
+                var nextMin = new float[protoCount];
+                var nextMax = new float[protoCount];
                 for (int i = 0; i < protoCount; i++)
                 {
+                    var dp = data.detailPrototypes[i];
                     nextEn[i] = (protoEnabled != null && i < protoEnabled.Length) ? protoEnabled[i] : true;
                     nextRole[i] = (protoRoles != null && i < protoRoles.Length)
                         ? protoRoles[i]
-                        : GuessRoleFromName(GetPrototypeName(data.detailPrototypes[i]));
+                        : GuessRoleFromName(GetPrototypeName(dp));
                     nextDen[i] = (protoDensity != null && i < protoDensity.Length) ? protoDensity[i] : 0.90f;
+
+                    float defMin = dp != null ? Mathf.Clamp(dp.minHeight, 0.1f, 3.0f) : 0.75f;
+                    float defMax = dp != null ? Mathf.Clamp(Mathf.Max(defMin, dp.maxHeight), 0.1f, 3.0f) : 1.25f;
+                    nextMin[i] = (protoMinScale != null && i < protoMinScale.Length) ? protoMinScale[i] : defMin;
+                    nextMax[i] = (protoMaxScale != null && i < protoMaxScale.Length) ? Mathf.Max(nextMin[i], protoMaxScale[i]) : defMax;
                 }
                 protoEnabled = nextEn;
                 protoRoles = nextRole;
                 protoDensity = nextDen;
+                protoMinScale = nextMin;
+                protoMaxScale = nextMax;
             }
         }
 
@@ -547,9 +601,13 @@ namespace Pinwheel.EditorTools
             Array.Resize(ref protoEnabled, list.Count);
             Array.Resize(ref protoRoles, list.Count);
             Array.Resize(ref protoDensity, list.Count);
+            Array.Resize(ref protoMinScale, list.Count);
+            Array.Resize(ref protoMaxScale, list.Count);
             protoEnabled[newIdx] = true;
             protoRoles[newIdx] = quickAddRole;
             protoDensity[newIdx] = quickAddRole == DetailRole.WildflowerCluster ? 0.85f : 0.95f;
+            protoMinScale[newIdx] = dp.minHeight;
+            protoMaxScale[newIdx] = dp.maxHeight;
 
             quickAddPrefab = null;
             quickAddTexture = null;
@@ -573,6 +631,17 @@ namespace Pinwheel.EditorTools
                 }
                 DetailRole role = (protoRoles != null && i < protoRoles.Length) ? protoRoles[i] : GuessRoleFromName(GetPrototypeName(dp));
                 ApplyDefaultPrototypeParams(dp, role, globalSeed + i * 7919);
+
+                // Preserve user's custom per-object scale range
+                if (protoMinScale != null && protoMaxScale != null && i < protoMinScale.Length && i < protoMaxScale.Length)
+                {
+                    float minS = Mathf.Clamp(protoMinScale[i], 0.05f, 4.0f);
+                    float maxS = Mathf.Clamp(Mathf.Max(minS, protoMaxScale[i]), 0.05f, 4.0f);
+                    dp.minWidth = minS;
+                    dp.minHeight = minS;
+                    dp.maxWidth = maxS;
+                    dp.maxHeight = maxS;
+                }
             }
             data.detailPrototypes = protos;
             status = $"Optimized {protos.Length} detail prototype(s) for Unity 6 URP (instancing, seeds, jitter & ground alignment).";
@@ -650,6 +719,26 @@ namespace Pinwheel.EditorTools
 
             Undo.RegisterCompleteObjectUndo(terrain, "Scatter Grass & Flowers (Settings)");
             Undo.RegisterCompleteObjectUndo(data, "Scatter Grass & Flowers");
+
+            // Ensure every enabled prototype's scale range matches the UI sliders before scattering
+            bool scalesChanged = false;
+            for (int i = 0; i < protos.Length; i++)
+            {
+                if (!protoEnabled[i]) continue;
+                float minS = Mathf.Clamp(protoMinScale[i], 0.05f, 4.0f);
+                float maxS = Mathf.Clamp(Mathf.Max(minS, protoMaxScale[i]), 0.05f, 4.0f);
+                if (!Mathf.Approximately(protos[i].minWidth, minS) || !Mathf.Approximately(protos[i].minHeight, minS)
+                    || !Mathf.Approximately(protos[i].maxWidth, maxS) || !Mathf.Approximately(protos[i].maxHeight, maxS))
+                {
+                    protos[i].minWidth = minS;
+                    protos[i].minHeight = minS;
+                    protos[i].maxWidth = maxS;
+                    protos[i].maxHeight = maxS;
+                    scalesChanged = true;
+                }
+            }
+            if (scalesChanged)
+                data.detailPrototypes = protos;
 
             if (data.detailResolution != targetDetailResolution)
                 data.SetDetailResolution(targetDetailResolution, resolutionPerPatch);
