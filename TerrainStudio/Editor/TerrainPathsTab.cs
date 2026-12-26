@@ -127,10 +127,13 @@ namespace Pinwheel.EditorTools
             // Smooth Catmull-Rom ribbon preview
             if (waypoints.Count >= 2)
             {
-                SamplePathPoints(terrain, waypoints, _sampledPoints, 16);
-                Handles.color = new Color(1f, 0.78f, 0.25f, 0.95f);
+                SamplePathPoints(terrain, waypoints, _sampledPoints);
                 for (int i = 0; i < _sampledPoints.Count - 1; i++)
                 {
+                    Vector3 leg = _sampledPoints[i + 1] - _sampledPoints[i];
+                    float run = new Vector2(leg.x, leg.z).magnitude;
+                    float grade = Mathf.Atan2(Mathf.Abs(leg.y), run) * Mathf.Rad2Deg;
+                    Handles.color = grade > maxSwitchbackGradeDeg ? Color.red : new Color(1f, 0.78f, 0.25f);
                     Handles.DrawLine(_sampledPoints[i] + Vector3.up * 0.35f, _sampledPoints[i + 1] + Vector3.up * 0.35f);
                 }
 
@@ -288,6 +291,7 @@ namespace Pinwheel.EditorTools
                 if (carveHeight)
                 {
                     EditorGUI.indentLevel++;
+                    EditorGUILayout.HelpBox("Red segments exceed the target grade. Move a bend or increase smoothing before carving.", MessageType.Info);
                     gradeSmoothPasses = EditorGUILayout.IntSlider("Grade Smooth Passes", gradeSmoothPasses, 0, 20);
                     EditorGUI.indentLevel--;
                 }
@@ -301,6 +305,7 @@ namespace Pinwheel.EditorTools
                 if (paintPathLayer)
                 {
                     DrawLayerPopup("Road Texture Layer", ref pathLayerIndex, data);
+                    EditorGUILayout.HelpBox("New strokes on saved terrain survive Auto Texture. For older roads use Capture in Auto Texture.", MessageType.Info);
                     edgeNoiseStrength = EditorGUILayout.Slider("Organic Edge Noise", edgeNoiseStrength, 0f, 1f);
                     edgeNoiseScale = EditorGUILayout.Slider("Edge Noise Scale", edgeNoiseScale, 0.02f, 0.4f);
                 }
@@ -576,7 +581,7 @@ namespace Pinwheel.EditorTools
             Vector3 lastKept = startWS;
             Vector3 lastDir = (raw.Count > 1 ? raw[1] - raw[0] : endWS - startWS);
             lastDir.y = 0f;
-            float minKeepDist = Mathf.Max(8f, directDist / 16f);
+            float minKeepDist = Mathf.Clamp(directDist / 32f, 3f, 9f);
 
             for (int i = 1; i < raw.Count - 1; i++)
             {
@@ -588,7 +593,7 @@ namespace Pinwheel.EditorTools
                     ? Vector3.Angle(lastDir, nextDir)
                     : 0f;
 
-                if (distFromLast >= minKeepDist && (angle >= 20f || distFromLast >= minKeepDist * 2.2f))
+                if (angle >= 70f || (distFromLast >= minKeepDist && (angle >= 20f || distFromLast >= minKeepDist * 2.2f)))
                 {
                     simplified.Add(pt);
                     lastKept = pt;
@@ -600,7 +605,7 @@ namespace Pinwheel.EditorTools
             Undo.RecordObject(host, "Auto-Generate Switchback");
             waypoints = simplified;
             SceneView.RepaintAll();
-            status = $"Generated {waypoints.Count}-point zig-zag trail (max grade {maxSwitchbackGradeDeg:F0}°). Tweak any hairpin, then click 'Carve, Paint & Clear Path'.";
+            status = $"Generated {waypoints.Count}-point zig-zag trail (target grade {maxSwitchbackGradeDeg:F0}°). Tweak any hairpin, then click 'Carve, Paint & Clear Path'.";
         }
 
         // --------------------------------------------------------------------
@@ -717,7 +722,7 @@ namespace Pinwheel.EditorTools
         // --------------------------------------------------------------------
         // Path Sampling, Carving, Painting & Foliage Clearing
         // --------------------------------------------------------------------
-        private static void SamplePathPoints(Terrain terrain, List<Vector3> pts, List<Vector3> output, int substeps)
+        private void SamplePathPoints(Terrain terrain, List<Vector3> pts, List<Vector3> output)
         {
             output.Clear();
             if (pts.Count < 2)
@@ -731,13 +736,34 @@ namespace Pinwheel.EditorTools
                 Vector3 p2 = pts[i + 1];
                 Vector3 p3 = pts[Mathf.Min(pts.Count - 1, i + 2)];
 
-                int steps = i == pts.Count - 2 ? substeps : substeps - 1;
+                // Bound sampling distance on long legs without oversampling short bends.
+                int count = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(p1, p2) / 1.5f), 4, 4096);
+                int steps = i == pts.Count - 2 ? count : count - 1;
                 for (int s = 0; s <= steps; s++)
                 {
-                    float t = s / (float)substeps;
-                    Vector3 p = CatmullRom(p0, p1, p2, p3, t);
+                    float t = s / (float)count;
+                    float chord = Vector3.Distance(p1, p2);
+                    Vector3 prev = p1 + Vector3.ClampMagnitude(p0 - p1, chord);
+                    Vector3 next = p2 + Vector3.ClampMagnitude(p3 - p2, chord);
+                    Vector3 p = CatmullRom(prev, p1, p2, next, t);
                     p.y = terrain.SampleHeight(p) + baseY;
                     output.Add(p);
+                }
+            }
+
+            if (!carveHeight) return;
+            // Read both neighbours from the same pass so reversing the path
+            // doesn't change the longitudinal grade. Keep endpoints pinned.
+            for (int pass = 0; pass < gradeSmoothPasses; pass++)
+            {
+                float previous = output[0].y;
+                for (int i = 1; i < output.Count - 1; i++)
+                {
+                    Vector3 point = output[i];
+                    float old = point.y;
+                    point.y = (previous + old * 2f + output[i + 1].y) * 0.25f;
+                    previous = old;
+                    output[i] = point;
                 }
             }
         }
@@ -757,21 +783,12 @@ namespace Pinwheel.EditorTools
             if (waypoints.Count < 2)
                 return;
 
-            SamplePathPoints(terrain, waypoints, _sampledPoints, 16);
+            SamplePathPoints(terrain, waypoints, _sampledPoints);
             if (_sampledPoints.Count < 2)
                 return;
 
-            for (int pass = 0; pass < gradeSmoothPasses; pass++)
-            {
-                for (int i = 1; i < _sampledPoints.Count - 1; i++)
-                {
-                    Vector3 p = _sampledPoints[i];
-                    p.y = (_sampledPoints[i - 1].y + p.y * 2f + _sampledPoints[i + 1].y) * 0.25f;
-                    _sampledPoints[i] = p;
-                }
-            }
-
             Undo.RegisterCompleteObjectUndo(data, "Carve & Paint Dirt Path");
+            if (paintPathLayer) RoadPaint.RecordUndo(data);
 
             Vector3 tPos = terrain.transform.position;
             Vector3 tSize = data.size;
@@ -781,7 +798,8 @@ namespace Pinwheel.EditorTools
             {
                 int hmRes = data.heightmapResolution;
                 float[,] hm = data.GetHeights(0, 0, hmRes, hmRes);
-                float[,] origHm = (float[,])hm.Clone();
+                float[,] nearest = new float[hmRes, hmRes];
+                float[,] original = (float[,])hm.Clone();
 
                 for (int s = 0; s < _sampledPoints.Count - 1; s++)
                 {
@@ -807,11 +825,13 @@ namespace Pinwheel.EditorTools
                                 ? 1f
                                 : 1f - SmoothStep01(roadHalfWidth, totalRadius, dist);
                             float targetNormY = Mathf.Clamp01((closest.y - tPos.y) / tSize.y);
-                            float candidate = Mathf.Lerp(origHm[z, x], targetNormY, blend);
-                            float prevDelta = Mathf.Abs(hm[z, x] - origHm[z, x]);
-                            float newDelta = Mathf.Abs(candidate - origHm[z, x]);
-                            if (newDelta >= prevDelta)
-                                hm[z, x] = candidate;
+                            // Only the closest centreline owns this sample, even on steep bends.
+                            float influence = totalRadius - dist;
+                            if (influence > nearest[z, x])
+                            {
+                                nearest[z, x] = influence;
+                                hm[z, x] = Mathf.Lerp(original[z, x], targetNormY, blend);
+                            }
                         }
                     }
                 }
@@ -827,16 +847,17 @@ namespace Pinwheel.EditorTools
                 int ah = data.alphamapHeight;
                 int lc = data.alphamapLayers;
                 float[,,] alpha = data.GetAlphamaps(0, 0, aw, ah);
+                float paintRadius = totalRadius + edgeNoiseStrength * shoulderWidth * 0.65f;
                 float[,] mask = new float[ah, aw];
 
                 for (int s = 0; s < _sampledPoints.Count - 1; s++)
                 {
                     Vector3 a = _sampledPoints[s];
                     Vector3 b = _sampledPoints[s + 1];
-                    int x0 = Mathf.Clamp(Mathf.FloorToInt(((Mathf.Min(a.x, b.x) - totalRadius - tPos.x) / tSize.x) * (aw - 1)), 0, aw - 1);
-                    int x1 = Mathf.Clamp(Mathf.CeilToInt(((Mathf.Max(a.x, b.x) + totalRadius - tPos.x) / tSize.x) * (aw - 1)), 0, aw - 1);
-                    int z0 = Mathf.Clamp(Mathf.FloorToInt(((Mathf.Min(a.z, b.z) - totalRadius - tPos.z) / tSize.z) * (ah - 1)), 0, ah - 1);
-                    int z1 = Mathf.Clamp(Mathf.CeilToInt(((Mathf.Max(a.z, b.z) + totalRadius - tPos.z) / tSize.z) * (ah - 1)), 0, ah - 1);
+                    int x0 = Mathf.Clamp(Mathf.FloorToInt(((Mathf.Min(a.x, b.x) - paintRadius - tPos.x) / tSize.x) * (aw - 1)), 0, aw - 1);
+                    int x1 = Mathf.Clamp(Mathf.CeilToInt(((Mathf.Max(a.x, b.x) + paintRadius - tPos.x) / tSize.x) * (aw - 1)), 0, aw - 1);
+                    int z0 = Mathf.Clamp(Mathf.FloorToInt(((Mathf.Min(a.z, b.z) - paintRadius - tPos.z) / tSize.z) * (ah - 1)), 0, ah - 1);
+                    int z1 = Mathf.Clamp(Mathf.CeilToInt(((Mathf.Max(a.z, b.z) + paintRadius - tPos.z) / tSize.z) * (ah - 1)), 0, ah - 1);
 
                     for (int z = z0; z <= z1; z++)
                     {
@@ -848,7 +869,9 @@ namespace Pinwheel.EditorTools
                             Vector3 closest = Vector3.Lerp(a, b, segT);
                             float dist = Vector2.Distance(new Vector2(wx, wz), new Vector2(closest.x, closest.z));
                             float edgeN = (Mathf.PerlinNoise(wx * edgeNoiseScale + 19.3f, wz * edgeNoiseScale - 7.1f) - 0.5f) * 2f;
-                            float noisyDist = dist + edgeN * edgeNoiseStrength * shoulderWidth * 0.65f;
+                            if (dist > paintRadius) continue;
+                            float noisyDist = dist + edgeN * edgeNoiseStrength * shoulderWidth * 0.65f
+                                * SmoothStep01(roadHalfWidth * 0.72f, roadHalfWidth, dist);
                             if (noisyDist >= totalRadius) continue;
 
                             float w = noisyDist <= roadHalfWidth
@@ -883,6 +906,7 @@ namespace Pinwheel.EditorTools
                     }
                 }
 
+                RoadPaint.Remember(data, layerIdx, mask);
                 data.SetAlphamaps(0, 0, alpha);
             }
 

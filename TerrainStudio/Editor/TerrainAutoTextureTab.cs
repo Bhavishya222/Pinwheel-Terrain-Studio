@@ -11,6 +11,8 @@ namespace Pinwheel.EditorTools
     [System.Serializable]
     public sealed class TerrainAutoTextureTab : ITerrainStudioTab
     {
+        [SerializeField] private bool protectRoads = true;
+        [SerializeField] private int legacyRoad = -1;
         private enum BiomePreset
         {
             PitValleyHighlands,
@@ -80,12 +82,28 @@ namespace Pinwheel.EditorTools
             }
 
             EditorGUILayout.Space(6f);
+            EditorGUILayout.LabelField("Road protection", EditorStyles.boldLabel);
+            protectRoads = EditorGUILayout.Toggle("Preserve road strokes", protectRoads);
+            var roads = RoadPaint.Load(data);
+            EditorGUILayout.LabelField($"Saved masks: {roads.Count}");
+            if (layerCount > 0 && !string.IsNullOrEmpty(AssetDatabase.GetAssetPath(data)))
+            {
+                DrawLayerPopup("Existing road layer", ref legacyRoad, data.terrainLayers, true);
+                EditorGUILayout.HelpBox("Capture once for older roads on a dedicated layer. This includes every painted use of that layer. Clear masks before intentionally removing roads.", MessageType.Info);
+                using (new EditorGUI.DisabledScope(legacyRoad < 0 || legacyRoad >= layerCount))
+                    if (GUILayout.Button("Capture existing road layer"))
+                        RoadPaint.Capture(data, legacyRoad);
+                if (roads.Count > 0 && GUILayout.Button("Clear saved masks (keep paint)") &&
+                    EditorUtility.DisplayDialog("Clear road protection?", "The next auto texture can overwrite these roads.", "Clear", "Cancel"))
+                    foreach (var road in roads) Undo.DestroyObjectImmediate(road);
+            }
             Color prevBg = GUI.backgroundColor;
             GUI.backgroundColor = new Color(0.95f, 0.78f, 0.42f);
             if (GUILayout.Button("1-Click Setup Highland Layers + Auto-Texture", GUILayout.Height(36f)))
             {
                 Undo.IncrementCurrentGroup();
                 Undo.SetCurrentGroupName("Setup Highland Layers & Auto-Texture");
+                RoadPaint.RecordUndo(data);
                 if (LoadOptimalHighlandLayers(terrain, data, ref status))
                     ApplyAutoTexture(terrain, data, ref status);
                 Undo.CollapseUndoOperations(Undo.GetCurrentGroup());
@@ -101,7 +119,7 @@ namespace Pinwheel.EditorTools
             if (layerCount > 4)
             {
                 EditorGUILayout.HelpBox(
-                    $"This Terrain has {layerCount} layers. Unity 6 URP disables Height-Based Blend when using more than 4 layers and doubles overdraw in the additive pass. Using '1-Click Setup Highland Layers' keeps it at 4 crisp single-pass layers.",
+                    $"This Terrain has {layerCount} layers. Extra road layers can require another terrain pass. Reuse a biome layer for new strokes to stay within four layers.",
                     MessageType.Info);
             }
 
@@ -265,6 +283,12 @@ namespace Pinwheel.EditorTools
             highPeakIndex = -1;
 
             Undo.RegisterCompleteObjectUndo(data, "Assign Highland Terrain Layers");
+            if (protectRoads)
+                foreach (var mask in RoadPaint.Load(data))
+                {
+                    var layer = RoadPaint.Layer(mask);
+                    if (layer && !list.Contains(layer)) list.Add(layer);
+                }
             data.terrainLayers = list.ToArray();
             EditorUtility.SetDirty(data);
 
@@ -454,6 +478,8 @@ namespace Pinwheel.EditorTools
             }
 
             Undo.RegisterCompleteObjectUndo(data, "Auto-Texture Terrain");
+            RoadPaint.RecordUndo(data);
+            if (protectRoads) RoadPaint.Restore(data, alpha);
             data.SetAlphamaps(0, 0, alpha);
             EditorUtility.SetDirty(data);
 

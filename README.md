@@ -129,3 +129,11 @@ Natural botanical grass & wildflower scattering powered by Unity 6 `TerrainData.
 - **Ecological Roles:** Auto-detects *Turf Grass*, *Tall Grass* (boosted in concave moisture hollows), *Wildflower Cluster* (domain-warped meadow colonies), and *Shade Understory* (prefers tree canopy shade).
 - **Smart Exclusion Rules:** Smoothly fades off dirt roads/paths/rock/cliffs via splatmap filtering, slope & altitude falloff, and hard trunk keep-out rings.
 - **Unity 6 URP Ready:** Supports `CoverageMode` & `InstanceCountMode`, quick-add mesh prefabs (`useInstancing = true`) or billboards, 1-click **Optimize Prototypes (URP)**, unique per-layer `noiseSeed`, `alignToGround`, `positionJitter`, `holeEdgePadding`, and full Undo support.
+
+### Keeping roads when repainting terrain
+
+In Paths & Flow, choose a saved Terrain Layer, place waypoints and inspect the centreline. Red sections exceed the target angle after grade smoothing. Move points or lengthen switchbacks before carving. The target is a guide, not a hard limit.
+
+New painted strokes on a saved TerrainData asset store an 8-bit mask per road layer inside the asset. Leave **Preserve road strokes** enabled in Auto Texture to reapply them over the new biome, including feathered edges. Highland setup keeps protected layers even when this adds an extra terrain pass.
+
+For older roads, select **Existing road layer** and click **Capture existing road layer** once before repainting. Use this only on a dedicated road layer. It captures all uses of that texture, including unrelated paint. Older roads sharing a biome layer must be retraced for isolated protection. To remove protected roads permanently, clear saved masks before repainting. Clearing masks leaves current paint in place.
